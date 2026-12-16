@@ -1,0 +1,66 @@
+services:
+  demo-pg-primary:
+    image: postgres:17
+    container_name: demo-pg-primary
+    cpuset: "0-2"
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: data_ecommerce
+    ports:
+      - "5441:5432"
+    volumes:
+      - type: volume
+        source: demo_pg_primary_data
+        target: /var/lib/postgresql/data
+      # Init files run in alphabetical order: 01 (replication setup) -> 02 (restore .sql)
+      - type: bind
+        source: ./init/setup-replication.sh
+        target: /docker-entrypoint-initdb.d/setup-replication.sh
+        read_only: true
+      - type: bind
+        source: ./data_ecommerce.sql
+        target: /docker-entrypoint-initdb.d/data_ecommerce.sql
+        read_only: true
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - hot_standby=on
+      - -c 
+      - max_standby_streaming_delay=300s
+    networks:
+      - demo-pg-net
+
+  demo-pg-replica:
+    image: postgres:17
+    container_name: demo-pg-replica
+    cpuset: "3-5"
+    restart: unless-stopped
+    ports:
+      - "5442:5432"
+    volumes:
+      - type: volume
+        source: demo_pg_replica_data
+        target: /var/lib/postgresql/data
+      - type: bind
+        source: ./init/replica-entrypoint.sh
+        target: /replica-entrypoint.sh
+        read_only: true
+    entrypoint: ["bash", "/replica-entrypoint.sh"]
+    networks:
+      - demo-pg-net
+
+volumes:
+  demo_pg_primary_data:
+  demo_pg_replica_data:
+
+networks:
+  demo-pg-net:
+    driver: bridge

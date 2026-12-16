@@ -1,0 +1,140 @@
+DROP TABLE
+CREATE TABLE
+INSERT 0 1000000
+psql:query.sql:126: NOTICE:  table "transactions_partition_backup" does not exist, skipping
+psql:query.sql:126: NOTICE:  Partitioning setup completed successfully
+DO
+ANALYZE
+ANALYZE
+ table_name  | total_rows 
+-------------+------------
+ Original    |    1000000
+ Partitioned |    1000000
+(2 rows)
+
+     partition_name     | total_rows | oldest_date | newest_date 
+------------------------+------------+-------------+-------------
+ transactions_demo_2025 |     511221 | 2025-01-01  | 2025-12-31
+ transactions_demo_2026 |     488779 | 2026-01-01  | 2026-12-15
+(2 rows)
+
+      partition_name       | total_size 
+---------------------------+------------
+ transactions_demo_2025    | 73 MB
+ transactions_demo_2026    | 70 MB
+ transactions_demo_default | 40 kB
+(3 rows)
+
+                                                             QUERY PLAN                                                             
+------------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on transactions  (cost=7040.23..25024.53 rows=510420 width=47) (actual time=50.275..450.447 rows=511221 loops=1)
+   Recheck Cond: ((transaction_date >= '2025-01-01'::date) AND (transaction_date < '2026-01-01'::date))
+   Heap Blocks: exact=10310
+   Buffers: shared hit=3 read=10758 written=6442
+   ->  Bitmap Index Scan on idx_trx_date  (cost=0.00..6912.62 rows=510420 width=0) (actual time=46.185..46.186 rows=511221 loops=1)
+         Index Cond: ((transaction_date >= '2025-01-01'::date) AND (transaction_date < '2026-01-01'::date))
+         Buffers: shared hit=3 read=448
+ Planning:
+   Buffers: shared hit=10 read=3
+ Planning Time: 0.134 ms
+ Execution Time: 497.660 ms
+(11 rows)
+
+                                                                         QUERY PLAN                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Seq Scan on transactions_demo_2025 transactions_partition_demo  (cost=0.00..12939.31 rows=511221 width=47) (actual time=0.017..179.391 rows=511221 loops=1)
+   Filter: ((transaction_date >= '2025-01-01'::date) AND (transaction_date < '2026-01-01'::date))
+   Buffers: shared hit=3183 read=2088 written=26
+ Planning:
+   Buffers: shared hit=18 read=13 dirtied=1 written=11
+ Planning Time: 0.738 ms
+ Execution Time: 230.298 ms
+(7 rows)
+
+                                                             QUERY PLAN                                                             
+------------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on transactions  (cost=6750.62..24422.32 rows=489580 width=47) (actual time=57.018..253.968 rows=488779 loops=1)
+   Recheck Cond: ((transaction_date >= '2026-01-01'::date) AND (transaction_date < '2027-01-01'::date))
+   Heap Blocks: exact=10310
+   Buffers: shared hit=6690 read=4051 written=2702
+   ->  Bitmap Index Scan on idx_trx_date  (cost=0.00..6628.23 rows=489580 width=0) (actual time=54.102..54.103 rows=488779 loops=1)
+         Index Cond: ((transaction_date >= '2026-01-01'::date) AND (transaction_date < '2027-01-01'::date))
+         Buffers: shared hit=2 read=429 written=215
+ Planning:
+   Buffers: shared read=4
+ Planning Time: 0.238 ms
+ Execution Time: 298.679 ms
+(11 rows)
+
+                                                                         QUERY PLAN                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Seq Scan on transactions_demo_2026 transactions_partition_demo  (cost=0.00..12370.68 rows=488779 width=47) (actual time=0.025..186.865 rows=488779 loops=1)
+   Filter: ((transaction_date >= '2026-01-01'::date) AND (transaction_date < '2027-01-01'::date))
+   Buffers: shared hit=666 read=4373
+ Planning:
+   Buffers: shared hit=6 read=8 dirtied=1
+ Planning Time: 0.485 ms
+ Execution Time: 232.373 ms
+(7 rows)
+
+                                                                       QUERY PLAN                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize GroupAggregate  (cost=19108.08..19109.41 rows=5 width=49) (actual time=267.963..281.871 rows=5 loops=1)
+   Group Key: status
+   Buffers: shared hit=10326 read=18
+   ->  Gather Merge  (cost=19108.08..19109.25 rows=10 width=49) (actual time=267.926..281.826 rows=15 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=10326 read=18
+         ->  Sort  (cost=18108.06..18108.07 rows=5 width=49) (actual time=195.789..195.792 rows=5 loops=3)
+               Sort Key: status
+               Sort Method: quicksort  Memory: 25kB
+               Buffers: shared hit=10326 read=18
+               Worker 0:  Sort Method: quicksort  Memory: 25kB
+               Worker 1:  Sort Method: quicksort  Memory: 25kB
+               ->  Partial HashAggregate  (cost=18107.94..18108.00 rows=5 width=49) (actual time=195.662..195.669 rows=5 loops=3)
+                     Group Key: status
+                     Batches: 1  Memory Usage: 24kB
+                     Buffers: shared hit=10310 read=18
+                     Worker 0:  Batches: 1  Memory Usage: 24kB
+                     Worker 1:  Batches: 1  Memory Usage: 24kB
+                     ->  Parallel Seq Scan on transactions  (cost=0.00..16578.00 rows=203992 width=15) (actual time=0.030..101.426 rows=162926 loops=3)
+                           Filter: ((transaction_date >= '2026-01-01'::date) AND (transaction_date < '2027-01-01'::date))
+                           Rows Removed by Filter: 170407
+                           Buffers: shared hit=10310 read=18
+ Planning:
+   Buffers: shared hit=20 read=5
+ Planning Time: 0.270 ms
+ Execution Time: 281.951 ms
+(27 rows)
+
+                                                                                         QUERY PLAN                                                                                         
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize GroupAggregate  (cost=10621.45..10622.78 rows=5 width=49) (actual time=237.149..248.459 rows=5 loops=1)
+   Group Key: transactions_partition_demo.status
+   Buffers: shared hit=714 read=4341
+   ->  Gather Merge  (cost=10621.45..10622.61 rows=10 width=49) (actual time=237.118..248.414 rows=15 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=714 read=4341
+         ->  Sort  (cost=9621.42..9621.44 rows=5 width=49) (actual time=170.829..170.832 rows=5 loops=3)
+               Sort Key: transactions_partition_demo.status
+               Sort Method: quicksort  Memory: 25kB
+               Buffers: shared hit=714 read=4341
+               Worker 0:  Sort Method: quicksort  Memory: 25kB
+               Worker 1:  Sort Method: quicksort  Memory: 25kB
+               ->  Partial HashAggregate  (cost=9621.30..9621.37 rows=5 width=49) (actual time=170.719..170.724 rows=5 loops=3)
+                     Group Key: transactions_partition_demo.status
+                     Batches: 1  Memory Usage: 24kB
+                     Buffers: shared hit=698 read=4341
+                     Worker 0:  Batches: 1  Memory Usage: 24kB
+                     Worker 1:  Batches: 1  Memory Usage: 24kB
+                     ->  Parallel Seq Scan on transactions_demo_2026 transactions_partition_demo  (cost=0.00..8093.87 rows=203658 width=15) (actual time=0.642..86.561 rows=162926 loops=3)
+                           Filter: ((transaction_date >= '2026-01-01'::date) AND (transaction_date < '2027-01-01'::date))
+                           Buffers: shared hit=698 read=4341
+ Planning:
+   Buffers: shared hit=10 read=1 dirtied=1
+ Planning Time: 0.528 ms
+ Execution Time: 248.559 ms
+(26 rows)
+

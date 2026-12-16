@@ -1,0 +1,16 @@
+{
+  "name": "replication-bench",
+  "version": "1.0.0",
+  "description": "Node.js benchmark: PostgreSQL with and without read replica",
+  "main": "bench.js",
+  "scripts": {
+    "bench:off": "cross-env REPLICATION=false node bench.js",
+    "bench:on": "cross-env REPLICATION=true node bench.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3"
+  }
+}

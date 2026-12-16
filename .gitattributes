@@ -1,0 +1,3 @@
+# Skrip shell harus LF, kalau CRLF container/bash akan gagal
+*.sh text eol=lf
+*.yml text eol=lf

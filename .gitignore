@@ -1,0 +1,6 @@
+.env
+node_modules/
+output/
+*.backup
+*.csv
+data/data_ecommerce.sql

@@ -1,0 +1,108 @@
+# Sharding demo: 1 router (coordinator) + 2 shards, using postgres_fdw + LIST partitioning (key % 2).
+# Place data_ecommerce.sql next to this file.
+#
+# Data layout:
+#   - users         -> sharded by id % 2 (even -> shard-1, odd -> shard-2)
+#   - transactions  -> sharded by user_id % 2    (co-located with users)
+#   - products      -> small reference table, kept only on the router
+#
+# Ports: router 5450, shard-1 5451, shard-2 5452, single (non-sharded baseline) 5453
+
+x-shard-common: &shard-common
+  image: postgres:17
+  restart: unless-stopped
+  environment:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    POSTGRES_DB: data_ecommerce
+  healthcheck:
+    # Check over TCP and wait until the schema exists. The temporary init-phase server
+    # only listens on the unix socket, so it never reports healthy too early.
+    test: ["CMD-SHELL", "psql -h 127.0.0.1 -U postgres -d data_ecommerce -tAc \"SELECT to_regclass('public.transactions')\" | grep -q transactions"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+  networks:
+    - demo_sharding_net
+
+services:
+  shard-1:
+    <<: *shard-common
+    container_name: demo-shard-1
+    ports:
+      - "5451:5432"
+    cpus: 1.0
+    mem_limit: 1536m
+    shm_size: 256m
+
+    volumes:
+      - demo_shard1_data:/var/lib/postgresql/data
+      - ./init/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+  shard-2:
+    <<: *shard-common
+    container_name: demo-shard-2
+    ports:
+      - "5452:5432"
+    cpus: 1.0
+    mem_limit: 1536m
+    shm_size: 256m
+    volumes:
+      - demo_shard2_data:/var/lib/postgresql/data
+      - ./init/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+  router:
+    image: postgres:17
+    container_name: demo-shard-router
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: data_ecommerce
+    ports:
+      - "5450:5432"
+    cpus: 2.0
+    mem_limit: 1g
+    shm_size: 256m
+    volumes:
+      - demo_router_data:/var/lib/postgresql/data
+      # Init files run alphabetically: 01 (restore dump) -> 02 (convert to sharded tables)
+      - ./data_ecommerce.sql:/docker-entrypoint-initdb.d/01-data_ecommerce.sql:ro
+      - ./init/02-sharding.sql:/docker-entrypoint-initdb.d/02-sharding.sql:ro
+    depends_on:
+      shard-1:
+        condition: service_healthy
+      shard-2:
+        condition: service_healthy
+    networks:
+      - demo_sharding_net
+
+  # Baseline for comparison: same dump, same image/settings, NOT sharded (single node).
+  single:
+    image: postgres:17
+    container_name: demo-single
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: data_ecommerce
+    ports:
+      - "5453:5432"
+    cpus: 4.0
+    mem_limit: 4g
+    shm_size: 256m
+    volumes:
+      - demo_single_data:/var/lib/postgresql/data
+      - ./data_ecommerce.sql:/docker-entrypoint-initdb.d/01-data_ecommerce.sql:ro
+    networks:
+      - demo_sharding_net
+
+volumes:
+  demo_shard1_data:
+  demo_shard2_data:
+  demo_router_data:
+  demo_single_data:
+
+networks:
+  demo_sharding_net:
+    driver: bridge
